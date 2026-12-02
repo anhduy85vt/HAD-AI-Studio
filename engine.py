@@ -56,7 +56,7 @@ def graph(c,info,source=None,face=None,angle=''):
     if c['upscale']!='Không' and not c.get('refine_only'):
         up=add('UpscaleModelLoader',model_name='RealESRGAN_x4plus.pth');im=add('ImageUpscaleWithModel',upscale_model=up,image=im)
         w=int(c['upscale']);h=round(w*c['height']/c['width']);im=add('ImageScale',image=im,upscale_method='lanczos',width=w,height=h,crop='disabled')
-    add('SaveImage',images=im,filename_prefix='HAD_V31');return g
+    add('SaveImage',images=im,filename_prefix='HAD_V32');return g
 
 def execute(g,stop=None,progress=None):
     # WebSocket is optional; HTTP history remains the authoritative completion signal.
