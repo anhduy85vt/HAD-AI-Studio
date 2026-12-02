@@ -12,9 +12,8 @@ def compatibility(model,lora,declared='Auto'):
     if {a,b}<={'SDXL','Pony','Illustrious'}:return 'Khác dòng SDXL: có thể nạp nhưng chất lượng không đảm bảo.'
     return 'Không tương thích theo dòng model.'
 def selected(c,info):
-    if not c.get('lora_enabled',True):
+    if not c.get('lora_enabled', True):
         return []
-
     available=info.get('LoraLoader',{}).get('input',{}).get('required',{}).get('lora_name',[[]])[0]
     result=[]
 
@@ -22,48 +21,45 @@ def selected(c,info):
         if not name:
             return
         if name not in available:
-            raise ValueError('Khong tim thay LoRA: '+name)
+            raise ValueError('Không tìm thấy LoRA: '+name)
         if 'faceid' in name.lower():
-            raise ValueError('Dung FaceID rieng cho '+name)
+            raise ValueError('Không chọn IPAdapter FaceID trong Character LoRA: '+name)
         if any(x[0]==name for x in result):
-            raise ValueError('LoRA bi chon trung: '+name)
+            raise ValueError('LoRA bị chọn trùng: '+name)
 
-        msg=compatibility(c['model'],name,base or 'Auto')
-        if msg.startswith('Kh?ng t??ng th?ch'):
-            raise ValueError(name+': '+msg)
+        model_family=family(c.get('model',''))
+        declared=(base or 'Auto').strip()
+        lora_family=family(name) if declared.lower()=='auto' else family(declared)
+        if model_family!='Unknown' and lora_family!='Unknown':
+            if model_family!=lora_family and not {model_family,lora_family}<={'SDXL','Pony','Illustrious'}:
+                raise ValueError(name+': Không tương thích với checkpoint '+c.get('model','')+
+                                 ' (Checkpoint '+model_family+', LoRA '+lora_family+').')
 
         m=float(model_strength if model_strength not in ('',None) else .8)
         cl=float(clip_strength if clip_strength not in ('',None) else m)
         if not all(math.isfinite(x) and 0<=x<=2 for x in (m,cl)):
-            raise ValueError('LoRA strength phai tu 0 den 2')
-
+            raise ValueError('LoRA strength phải từ 0 đến 2')
         result.append((name,m,cl,trigger or ''))
 
-    # Legacy LoRA slots: keep V3.1 behavior
+    # Legacy slots remain supported for V3.1 profiles.
     for suffix in ('','2','3'):
-        add_lora(
-            c.get('lora'+suffix,''),
-            c.get('lora_base'+suffix,'Auto'),
-            c.get('lora_strength'+suffix,.8),
-            c.get('lora_clip'+suffix,''),
-            c.get('lora_trigger'+suffix,'')
-        )
+        add_lora(c.get('lora'+suffix,''),
+                 c.get('lora_base'+suffix,'Auto'),
+                 c.get('lora_strength'+suffix,.8),
+                 c.get('lora_clip'+suffix,''),
+                 c.get('lora_trigger'+suffix,''))
 
-    # V3.2 role-based LoRAs
+    # V3.2 role-based character LoRAs.
     roles=c.get('lora_roles',{})
     for role in ('face','body','style'):
         item=roles.get(role,{})
-        if not item or not item.get('enabled',True):
+        if not isinstance(item,dict) or not item.get('enabled',False):
             continue
-        add_lora(
-            item.get('file',''),
-            item.get('base_model','Auto'),
-            item.get('model_strength',.8),
-            item.get('clip_strength',''),
-            item.get('trigger','')
-        )
-
+        add_lora(item.get('file',''),item.get('base_model','Auto'),
+                 item.get('model_strength',.8),item.get('clip_strength',''),
+                 item.get('trigger',''))
     return result
+
 def negative(c):
     keys=c.get('smart_negative', '')
     return ', '.join(filter(None,[c.get('negative','')]+[v for k,v in NEGATIVE.items() if k in keys.split(',')]))
