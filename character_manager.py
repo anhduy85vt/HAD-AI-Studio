@@ -89,3 +89,29 @@ def restore_version(name, version):
     data = json.loads(source.read_text(encoding="utf-8"))
     save_profile(filename, data)
     return str(current)
+
+
+def delete_profile(name):
+    path = PROFILES / _filename(name)
+    if not path.is_file():
+        matches = [p for p in PROFILES.glob("*.json") if p.stem.strip().casefold() == str(name).strip().removesuffix(".json").casefold()]
+        if not matches:
+            raise FileNotFoundError(path)
+        path = matches[0]
+    # Keep the current profile as a recoverable version before deletion.
+    history = VERSIONS / path.stem
+    history.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    shutil.copy2(path, history / f"deleted_{stamp}.json")
+    path.unlink()
+    return True
+
+
+def profile_summary(name):
+    data = load_profile(name)
+    return {
+        "name": str(name).strip(),
+        "schema_version": data.get("schema_version", 1),
+        "versions": list_versions(name),
+        "lora_roles": data.get("lora_roles", {}),
+    }

@@ -14,3 +14,5 @@ checkpoints/
 *.pt
 
 settings.json
+
+studio.log

@@ -1,3 +1,34 @@
-HAD AI Studio V2.6
-Sao lưu app.py và engine.py V2.5, chép đè hai file mới, chạy START.bat.
-FaceDetailer dùng detector face_yolov8m.pt để tự crop và ghép vùng mặt. Chọn 512/768/1024 (guide size, không bảo đảm crop đúng 1024x1024). Hòa viền mặc định 20. FaceID cả hai lượt mặc định bật. Sửa riêng khuôn mặt dùng ảnh đã chọn hoặc mở ảnh ngoài nếu chưa có ảnh trong phiên; không tạo lại toàn thân, không upscale. Phóng ảnh 2x và kéo để xem mặt (không tự phát hiện mặt ở cửa sổ xem). Cần Impact Pack, detector và IPAdapter như V2.5. RTX 4050 nên thử 768 trước, nếu thiếu VRAM giảm 512. Chưa chạy inference thực tế. Không bảo đảm giữ mặt tuyệt đối; detector có thể sửa cả mặt người nền nếu phát hiện được.
+HAD AI Studio V3.2
+
+OVERVIEW
+- Desktop Tkinter app + Flask mobile web UI.
+- ComfyUI backend at http://127.0.0.1:8188.
+- Shared character profiles are stored under character_profiles on the PC. Desktop and iPhone use the same files when Mobile runs on that PC.
+- Character profiles support Face / Body / Style LoRA roles, enable flags, strengths, trigger words, schema upgrades, and version history.
+- Every generated PNG should have a sibling JSON file containing settings and the ComfyUI workflow. The gallery can restore settings from that JSON.
+
+START
+1. Start ComfyUI first.
+2. Run START.bat for Desktop.
+3. Run START_MOBILE.bat for iPhone access. Keep the PC awake and connected to the network.
+4. The mobile password is printed in the PC console on startup. Set HAD_PASSWORD before launch if you want a fixed password.
+5. Do not expose port 7860 directly to the public Internet. Use your existing trusted private network / Tailscale connection.
+
+CHARACTER PROFILES
+- Desktop and Mobile share character_profiles/profiles.
+- Older files in mobile_profiles are imported into the shared store when Mobile lists profiles.
+- Overwriting a profile creates a snapshot in character_profiles/versions.
+- References and user-specific profile data stay local and are excluded from Git.
+
+VRAM
+- For a 6 GB RTX 4050, start with moderate latent sizes such as 768x1024 or 832x1216, batch size 1, and avoid running Desktop and Mobile generations simultaneously.
+- 4K output should use a supported upscale workflow after base generation; do not start with a native 4K latent.
+- FaceDetailer, IPAdapter and upscale nodes require their corresponding ComfyUI custom nodes and model files.
+
+DATA / PRIVACY
+- settings.json, studio.log, outputs, uploads, character profiles, model weights, and checkpoints are local-only and ignored by Git.
+- Never commit API keys, passwords, private face references, or personal profile data.
+
+VALIDATION
+- GitHub Actions performs Python syntax compilation and Mobile JavaScript syntax checks.
+- This does not replace a real ComfyUI generation test or iPhone connectivity test on the PC.
