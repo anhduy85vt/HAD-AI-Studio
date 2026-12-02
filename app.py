@@ -128,7 +128,7 @@ for key, (label, options) in body_shape_options.items():
     body_shape_vars[key] = var
     ttk.Combobox(row, textvariable=var, values=options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
 
-field(body_shape_panel, 'body_shape_strength', 'Độ ưu tiên vóc dáng', '1.35', ['1.0','1.15','1.3','1.45','1.6'])
+field(body_shape_panel, 'body_shape_strength', 'Độ ưu tiên vóc dáng', '1.55', ['1.0','1.2','1.4','1.55','1.7','1.8'])
 
 # Skin tone is a prompt-level body attribute; it does not modify Face LoRA identity.
 skin_tone_var = tk.StringVar(value='Theo prompt')
@@ -406,9 +406,9 @@ def run(sweep=False,refine_path=None):
                 'Thể thao': 'athletic physique, defined functional musculature'
             }
         }
-        body_weight = float(c.get('body_shape_strength', 1.35))
-        if not 1.0 <= body_weight <= 1.6:
-            raise ValueError('Độ ưu tiên vóc dáng phải từ 1.0 đến 1.6')
+        body_weight = float(c.get('body_shape_strength', 1.55))
+        if not 1.0 <= body_weight <= 1.8:
+            raise ValueError('Độ ưu tiên vóc dáng phải từ 1.0 đến 1.8')
         selected_shape = [
             f'({shape_tokens[k][v]}:{body_weight:.2f})'
             for k, v in c.get('body_shape', {}).items()
@@ -416,7 +416,8 @@ def run(sweep=False,refine_path=None):
         ]
         if selected_shape:
             c['prompt'] = c['prompt'] + ', ' + ', '.join(selected_shape)
-            c['prompt'] += ', (consistent full-body proportions:1.15), (clearly visible body silhouette:1.15)'
+            c['prompt'] += ', (clearly defined overall body silhouette:1.3), (consistent body proportions from shoulders to feet:1.25), (visible waist and hip proportions:1.2)'
+            c['negative'] += ', contradictory body proportions, undefined waist, straight rectangular torso, short legs, narrow hips, overly wide waist, inconsistent anatomy'
         skin_tokens = {
             'Trắng sáng': 'fair light skin tone',
             'Trắng hồng': 'fair skin with a soft pink undertone',
@@ -427,7 +428,11 @@ def run(sweep=False,refine_path=None):
             'Da nâu': 'rich natural brown skin tone'
         }
         skin_token = skin_tokens.get(c.get('skin_tone', 'Theo prompt'))
-        if skin_token: c['prompt'] = c['prompt'] + ', ' + skin_token
+        if skin_token:
+            skin_weight = 1.55
+            c['prompt'] += f', ({skin_token}:{skin_weight:.2f}), (consistent skin color over face, neck, arms and legs:1.25), (natural realistic skin pigmentation:1.2)'
+            # Suppress competing complexion descriptions so the selected tone is not diluted.
+            c['negative'] += ', overly pale skin, excessively dark skin, orange skin, gray skin, patchy skin tone, mismatched face and body skin color'
         accessory_prompts = [x.get('prompt','').strip() for x in c.get('accessories', []) if x.get('enabled', True) and x.get('prompt','').strip()]
         if accessory_prompts: c['prompt'] += ', ' + ', '.join(accessory_prompts)
         if c['camera']=='Toàn thân':c['negative']+=', close-up, cropped legs, cropped feet, out of frame'
