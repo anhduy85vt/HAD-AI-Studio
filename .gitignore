@@ -12,3 +12,5 @@ checkpoints/
 *.ckpt
 *.pth
 *.pt
+
+settings.json
