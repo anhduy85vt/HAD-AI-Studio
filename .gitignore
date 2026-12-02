@@ -1,0 +1,14 @@
+﻿__pycache__/
+*.pyc
+*.bak
+.env
+outputs/
+mobile_uploads/
+mobile_profiles/
+character_profiles/
+models/
+checkpoints/
+*.safetensors
+*.ckpt
+*.pth
+*.pt

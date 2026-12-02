@@ -1,0 +1,3 @@
+HAD AI Studio V2.6
+Sao lưu app.py và engine.py V2.5, chép đè hai file mới, chạy START.bat.
+FaceDetailer dùng detector face_yolov8m.pt để tự crop và ghép vùng mặt. Chọn 512/768/1024 (guide size, không bảo đảm crop đúng 1024x1024). Hòa viền mặc định 20. FaceID cả hai lượt mặc định bật. Sửa riêng khuôn mặt dùng ảnh đã chọn hoặc mở ảnh ngoài nếu chưa có ảnh trong phiên; không tạo lại toàn thân, không upscale. Phóng ảnh 2x và kéo để xem mặt (không tự phát hiện mặt ở cửa sổ xem). Cần Impact Pack, detector và IPAdapter như V2.5. RTX 4050 nên thử 768 trước, nếu thiếu VRAM giảm 512. Chưa chạy inference thực tế. Không bảo đảm giữ mặt tuyệt đối; detector có thể sửa cả mặt người nền nếu phát hiện được.

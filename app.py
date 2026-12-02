@@ -1,0 +1,312 @@
+import tkinter as tk
+from tkinter import ttk,filedialog,messagebox
+from pathlib import Path
+import json,threading,queue,os,uuid
+from PIL import Image,ImageTk
+import lora_tools
+import engine, random, datetime, time
+BASE=Path(__file__).resolve().parent; OUT=BASE/'outputs';OUT.mkdir(exist_ok=True)
+root=tk.Tk();root.title('HAD AI Studio V3.1');root.geometry(f'{min(1320,root.winfo_screenwidth()-60)}x{min(900,root.winfo_screenheight()-100)}');root.configure(bg='#171b24')
+style=ttk.Style();style.theme_use('clam');style.configure('.',background='#171b24',foreground='#e8edf5',fieldbackground='#252d3b');style.configure('TButton',background='#34445b');style.map('TCombobox',fieldbackground=[('readonly','#252d3b')],foreground=[('readonly','#ffffff')])
+pane=ttk.Panedwindow(root,orient='horizontal');pane.pack(fill='both',expand=True)
+outer=ttk.Frame(pane);right=ttk.Frame(pane,padding=8);pane.add(outer,weight=1);pane.add(right,weight=1)
+canvas=tk.Canvas(outer,bg='#171b24',highlightthickness=0);scroll=ttk.Scrollbar(outer,orient='vertical',command=canvas.yview);scroll.pack(side='right',fill='y');canvas.pack(side='top',fill='both',expand=True);canvas.configure(yscrollcommand=scroll.set)
+left=ttk.Frame(canvas,padding=8);win=canvas.create_window((0,0),window=left,anchor='nw');left.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')));canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
+def wheel(e):
+    if str(e.widget).startswith(str(canvas)):canvas.yview_scroll(-int(e.delta/120),'units')
+root.bind_all('<MouseWheel>',wheel)
+footer=ttk.Frame(outer,padding=5);footer.pack(side='bottom',fill='x',before=canvas)
+stop=threading.Event()
+
+ttk.Label(left,text='HAD AI Studio V3.1',font=('Segoe UI',22,'bold')).pack(anchor='w')
+V={}; combos={}; q=queue.Queue();busy=False;photos=[];files=[]
+def field(parent,key,label,default,choices=None,width=14):
+    row=ttk.Frame(parent);row.pack(fill='x',pady=2);ttk.Label(row,text=label,width=17).pack(side='left');v=V[key]=tk.StringVar(value=str(default))
+    if choices is not None:
+        e=ttk.Combobox(row,textvariable=v,values=choices,state='readonly',width=width);combos[key]=e
+    else:e=ttk.Entry(row,textvariable=v,width=width)
+    e.pack(side='left',fill='x',expand=True);return row
+field(left,'model','Checkpoint','',[],40);field(left,'lora','LoRA (tùy chọn)','',[''],40)
+def refresh():
+    try:
+        info=engine.api('/object_info')
+        for key,node,param in [('model','CheckpointLoaderSimple','ckpt_name'),('lora','LoraLoader','lora_name'),('sampler','KSampler','sampler_name'),('scheduler','KSampler','scheduler')]:
+            vals=info[node]['input']['required'][param][0];vals=(['']+[x for x in vals if 'faceid' not in x.lower()]) if key=='lora' else vals;combos[key]['values']=vals
+            if V[key].get() not in vals and vals:V[key].set(next((x for x in vals if 'RealVisXL_V5.0_fp16' in x),vals[0]))
+        for k in ('lora2','lora3'):combos[k]['values']=combos['lora']['values']
+        for combo in role_combos.values(): combo['values']=combos['lora']['values']
+        vals=info.get('ControlNetLoader',{}).get('input',{}).get('required',{}).get('control_net_name',[[]])[0];combos['controlnet']['values']=['']+list(vals)
+        status.set('Kết nối ComfyUI thành công.')
+    except Exception as e:status.set(str(e))
+ttk.Button(left,text='Kết nối / tải model',command=refresh).pack(fill='x')
+lora_on=tk.BooleanVar(value=True)
+smart_vars={k:tk.BooleanVar(value=False) for k in lora_tools.NEGATIVE}
+lf=ttk.LabelFrame(left,text='Character LoRA — tối đa 3');lf.pack(fill='x',pady=4)
+for suffix in ('','2','3'):
+    if suffix:field(lf,'lora'+suffix,'LoRA '+suffix,'',[''],40)
+    field(lf,'lora_base'+suffix,'Base '+(suffix or '1'),'Auto',['Auto','SDXL','SD1.5','Pony','Illustrious','FLUX','Unknown'])
+    if suffix:field(lf,'lora_strength'+suffix,'Model strength',.8)
+    field(lf,'lora_clip'+suffix,'CLIP (trống=Model)','')
+    field(lf,'lora_trigger'+suffix,'Trigger words','')
+def lora_check():
+    messagebox.showinfo('Tương thích (ước tính)', '\n'.join(V['lora'+x].get()+': '+lora_tools.compatibility(V['model'].get(),V['lora'+x].get(),V['lora_base'+x].get()) for x in ('','2','3') if V['lora'+x].get()) or 'Chưa chọn LoRA')
+ttk.Button(lf,text='Kiểm tra Base Model',command=lora_check).pack(fill='x')
+
+
+# V3.2: Character LoRA roles
+role_vars = {}
+role_combos = {}
+role_panel = ttk.LabelFrame(left, text="Character LoRA Roles ? V3.2")
+role_panel.pack(fill="x", pady=5)
+
+for role in ("face", "body", "style"):
+    box = ttk.LabelFrame(role_panel, text=role.title() + " LoRA")
+    box.pack(fill="x", padx=4, pady=3)
+    values = {
+        "file": tk.StringVar(value=""),
+        "base_model": tk.StringVar(value="Auto"),
+        "model_strength": tk.StringVar(value="0.8"),
+        "clip_strength": tk.StringVar(value="0.8"),
+        "trigger": tk.StringVar(value="")
+    }
+    role_vars[role] = values
+
+    ttk.Label(box, text="LoRA file").pack(anchor="w")
+    combo = ttk.Combobox(box, textvariable=values["file"], values=[""], state="readonly")
+    combo.pack(fill="x")
+    role_combos[role] = combo
+
+    row = ttk.Frame(box)
+    row.pack(fill="x", pady=2)
+    ttk.Label(row, text="Base").pack(side="left")
+    ttk.Combobox(
+        row, textvariable=values["base_model"],
+        values=["Auto", "SDXL", "SD1.5", "Pony", "Illustrious", "FLUX", "Unknown"],
+        state="readonly", width=12
+    ).pack(side="left", padx=3)
+    ttk.Label(row, text="Model").pack(side="left")
+    ttk.Entry(row, textvariable=values["model_strength"], width=6).pack(side="left", padx=3)
+    ttk.Label(row, text="CLIP").pack(side="left")
+    ttk.Entry(row, textvariable=values["clip_strength"], width=6).pack(side="left", padx=3)
+
+    ttk.Label(box, text="Trigger words").pack(anchor="w")
+    ttk.Entry(box, textvariable=values["trigger"]).pack(fill="x")
+
+def textbox(label,default,h):
+    ttk.Label(left,text=label).pack(anchor='w');t=tk.Text(left,height=h,width=55,bg='#252d3b',fg='white',insertbackground='white',wrap='word');t.pack(fill='x');t.insert('1.0',default);return t
+prompt=textbox('Prompt (tiếng Anh)','Full body fashion photograph, head to toe, feet visible, young adult woman, natural skin texture, detailed eyes, wide shot',4)
+neg=textbox('Negative prompt','blurry, bad anatomy, extra limbs, cropped feet, close-up, plastic skin, watermark',2)
+nf=ttk.LabelFrame(left,text='Smart Negative (tùy chọn)');nf.pack(fill='x')
+for k,v in smart_vars.items():ttk.Checkbutton(nf,text=k,variable=v).pack(side='left')
+settings=ttk.Frame(left);settings.pack(fill='x');a=ttk.Frame(settings);a.pack(side='left',fill='x',expand=True);b=ttk.Frame(settings);b.pack(side='left',fill='x',expand=True)
+for parent,key,label,val,choices in [(a,'width','Rộng',1344,None),(b,'height','Cao',768,None),(a,'count','Số ảnh',3,None),(b,'steps','Steps',30,None),(a,'cfg','CFG',5,None),(b,'denoise','Denoise img2img',.55,None),(a,'sampler','Sampler','dpmpp_2m_sde',['dpmpp_2m_sde','dpmpp_2m','euler']),(b,'scheduler','Scheduler','karras',['karras','normal']),(a,'seed','Seed (-1 random)',-1,None),(b,'upscale','Upscale','Không',['Không','2048','3840'])]:field(parent,key,label,val,choices,12)
+for key,label in [('source','Ảnh img2img'),('face','Ảnh FaceID')]:
+    r=field(left,key,label,'',None,20);ttk.Button(r,text='Chọn',command=lambda k=key:V[k].set(filedialog.askopenfilename(filetypes=[('Ảnh','*.png *.jpg *.jpeg *.webp')]))).pack(side='left')
+advanced=ttk.Frame(left);advanced.pack(fill='x')
+field(advanced,'face_weight','FaceID weight',.8)
+for k,label,val in [('face_v2','FaceID V2 Weight',1.0),('face_start','Start At',0),('face_end','End At',1),('face_lora','FaceID LoRA',.6),('lora_strength','LoRA Strength',.8)]:field(advanced,k,label,val)
+field(advanced,'face_size','Độ phân giải mặt','768',['512','768','1024'])
+field(advanced,'face_feather','Hòa viền mặt',20)
+field(advanced,'detail_steps','FaceDetailer steps',20)
+field(advanced,'detail_denoise','FaceDetailer denoise',.4)
+field(advanced,'camera','Khoảng cách máy','Theo prompt',['Theo prompt','Toàn thân','Bán thân','Chân dung'])
+field(advanced,'controlnet','ControlNet SDXL','',[''])
+r=field(advanced,'pose','Ảnh xương OpenPose','');ttk.Button(r,text='Chọn',command=lambda:V['pose'].set(filedialog.askopenfilename())).pack(side='left')
+field(advanced,'pose_strength','Pose strength',.8)
+def preset(mode):
+    prefix={'Toàn thân':'full body, head to toe, feet visible, camera pulled back','Chân dung':'portrait, detailed eyes, natural skin','Thời trang':'professional fashion editorial, full body','Điện ảnh':'cinematic photography, wide shot, natural lighting'}[mode]
+    prompt.delete('1.0','end');prompt.insert('1.0','(solo:1.3), one adult woman, '+prefix)
+    neg.delete('1.0','end');neg.insert('1.0','multiple people, twins, duplicate person, bad anatomy, extra limbs, cropped head, cropped feet, blurry, watermark')
+pr=ttk.Frame(left);pr.pack(fill='x')
+for name in ['Toàn thân','Chân dung','Thời trang','Điện ảnh']:ttk.Button(pr,text=name,command=lambda n=name:preset(n)).pack(side='left',expand=True)
+def check():
+    try:
+        info=engine.api('/object_info'); lines=[]
+        for n in ['IPAdapterUnifiedLoaderFaceID','IPAdapterFaceID','FaceDetailer','UltralyticsDetectorProvider','UpscaleModelLoader']:
+            lines.append(n+': '+('Có node' if n in info else 'THIẾU'))
+        for n,k,expected in [('LoraLoader','lora_name','ip-adapter-faceid-plusv2_sdxl_lora.safetensors'),('UltralyticsDetectorProvider','model_name','bbox/face_yolov8m.pt'),('UpscaleModelLoader','model_name','RealESRGAN_x4plus.pth')]:
+            vals=info.get(n,{}).get('input',{}).get('required',{}).get(k,[[]])[0];lines.append(expected+': '+('Có' if expected in vals else 'Chưa thấy'))
+        messagebox.showinfo('Kiểm tra addon (chưa chạy inference)','\n'.join(lines))
+    except Exception as e:messagebox.showerror('Kết nối',str(e))
+ttk.Button(left,text='Kiểm tra addon',command=check).pack(fill='x')
+face_on=tk.BooleanVar(value=False);detail=tk.BooleanVar(value=False);angles=tk.BooleanVar(value=False)
+def toggle(parent,label,var):
+    row=ttk.Frame(parent);row.pack(fill='x',pady=1)
+    ttk.Label(row,text=label).pack(side='left')
+    btn=tk.Button(row,width=10,fg='white',relief='flat',command=lambda:var.set(not var.get()))
+    btn.pack(side='right')
+    def update(*_):
+        btn.configure(text='BẬT' if var.get() else 'TẮT',bg='#16803c' if var.get() else '#475569',activebackground='#34445b',activeforeground='white')
+    var.trace_add('write',update);update()
+dual=tk.BooleanVar(value=True);identity_base=tk.BooleanVar(value=True)
+toggle(lf,"Bật LoRA nhân vật",lora_on)
+toggle(left,"FaceID cả hai lượt",identity_base)
+toggle(left,'Khóa khuôn mặt (FaceID)',face_on)
+toggle(left,'Dual Pass (toàn thân rồi sửa mặt)',dual)
+toggle(left,'FaceDetailer (cần addon)',detail)
+toggle(left,'3 góc trước / nghiêng / sau (theo prompt)',angles)
+
+def config():return {'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
+def save(path):Path(path).write_text(json.dumps(config(),ensure_ascii=False,indent=2),encoding='utf-8')
+def load(path):
+    c=json.loads(Path(path).read_text(encoding='utf-8'))
+    for k,v in V.items():
+        if k in c:v.set(c[k])
+    for t,k in [(prompt,'prompt'),(neg,'negative')]:t.delete('1.0','end');t.insert('1.0',c.get(k,''))
+    lora_on.set(c.get('lora_enabled',True))
+    for k,v in smart_vars.items():v.set(k in c.get('smart_negative','').split(','))
+    identity_base.set(c.get('identity_base',True));dual.set(c.get('dual',True));face_on.set(c.get('face_enabled',bool(c.get('face'))));detail.set(c.get('detail',False));angles.set(c.get('angles',False))
+    roles = c.get("lora_roles", {})
+    for role, fields in role_vars.items():
+        saved = roles.get(role, {})
+        for key, var in fields.items():
+            if key in saved:
+                var.set(str(saved[key]))
+
+def profile(save_mode):
+    try:
+        p=(filedialog.asksaveasfilename(defaultextension='.json') if save_mode else filedialog.askopenfilename(filetypes=[('Profile','*.json')]))
+        if p:(save if save_mode else load)(p)
+    except Exception as e:messagebox.showerror('Profile',str(e))
+r=ttk.Frame(left);r.pack(fill='x');ttk.Button(r,text='Lưu profile',command=lambda:profile(True)).pack(side='left');ttk.Button(r,text='Mở profile',command=lambda:profile(False)).pack(side='left')
+status=tk.StringVar(value='Khởi động ComfyUI trước.')
+phase_text=tk.StringVar(value='Đang chờ'); total_text=tk.StringVar(value='Tổng: 0/0 ảnh'); clock=tk.StringVar(value='00:00')
+pr=ttk.Frame(footer);pr.pack(fill='x');ttk.Label(pr,textvariable=phase_text).pack(side='left');ttk.Label(pr,textvariable=clock).pack(side='right')
+style.configure('Live.Horizontal.TProgressbar',troughcolor='#30394a',background='#2563eb',thickness=22)
+progress=ttk.Progressbar(footer,style='Live.Horizontal.TProgressbar',maximum=100);progress.pack(fill='x',pady=3)
+ttk.Label(footer,textvariable=total_text).pack(anchor='w')
+overall=ttk.Progressbar(footer,maximum=100,style='Total.Horizontal.TProgressbar');style.configure('Total.Horizontal.TProgressbar',background='#16a34a',troughcolor='#30394a',thickness=12);overall.pack(fill='x')
+ttk.Label(footer,textvariable=status,wraplength=540).pack(fill='x')
+run_started=0
+colors={'wait':'#eab308','sample':'#2563eb','detail':'#9333ea','upscale':'#06b6d4','success':'#16a34a','error':'#dc2626'}
+def live(phase,pct,label):
+    progress.stop();style.configure('Live.Horizontal.TProgressbar',background=colors.get(phase,'#64748b'))
+    if pct is None:
+        progress.configure(mode='indeterminate',value=0);progress.start(15)
+    else:progress.configure(mode='determinate',value=max(0,min(100,pct)))
+    phase_text.set(label+(f' — {pct:.0f}%' if pct is not None else ''))
+
+def run(sweep=False,refine_path=None):
+    global busy,run_started
+    if busy:return
+    try:
+        c=config();save(BASE/'settings.json')
+        c['face_size']=int(c['face_size']);c['face_feather']=int(c['face_feather'])
+        if c['face_size'] not in (512,768,1024) or not 0<=c['face_feather']<=64:raise ValueError('Kiểm tra kích thước mặt và hòa viền')
+        if refine_path:
+            if not c['face_enabled']:raise ValueError('Bật FaceID trước khi sửa mặt')
+            c.update(source=str(refine_path),refine_only=True,dual=True,angles=False,count='1',pose='',upscale='Không')
+        for k in ['width','height','count','steps','seed']:c[k]=int(c[k])
+        for k in ['cfg','denoise','face_weight','detail_denoise','face_v2','face_start','face_end','face_lora','lora_strength']:c[k]=float(c[k])
+        c['detail_steps']=int(c['detail_steps']);c['pose_strength']=float(c['pose_strength'])
+        if not 0<=c['pose_strength']<=2:raise ValueError('Pose strength không hợp lệ')
+        if c['pose'] and (not Path(c['pose']).is_file() or not c['controlnet']):raise ValueError('Chọn ảnh xương và model ControlNet SDXL')
+        camera={'Toàn thân':'(full body:1.4), wide shot, entire person from head to shoes, feet visible, camera pulled back','Bán thân':'medium shot, waist up','Chân dung':'close-up portrait'}
+        if c['camera'] in camera:c['prompt']=camera[c['camera']]+', '+c['prompt']
+        if c['camera']=='Toàn thân':c['negative']+=', close-up, cropped legs, cropped feet, out of frame'
+        if not (0<=c['face_weight']<=2 and 0<c['detail_denoise']<=1 and 1<=c['detail_steps']<=100):raise ValueError('Thông số nâng cao không hợp lệ')
+        if not (0<=c['face_v2']<=3 and 0<=c['face_start']<c['face_end']<=1 and 0<=c['face_lora']<=2 and 0<=c['lora_strength']<=2):raise ValueError('Kiểm tra trọng số và Start/End.')
+        if sweep and (not c['face_enabled'] or c['angles']):raise ValueError('Thử Weight cần bật FaceID và tắt 3 góc.')
+        assert c['model'] and c['prompt'],'Chọn model và nhập prompt.'
+        assert all(64<=c[k]<=1536 and c[k]%8==0 for k in ['width','height']),'Kích thước phải là bội số 8, tối đa 1536.'
+        assert 1<=c['count']<=100 and 1<=c['steps']<=100 and 0<=c['cfg']<=30 and 0<c['denoise']<=1 and -1<=c['seed']<2**64,'Thông số không hợp lệ.'
+        if c['face_enabled'] and not c['face']:raise ValueError('FaceID đang bật: hãy chọn ảnh tham chiếu.')
+        for k in ['source']+(['face'] if c['face_enabled'] else []):
+            if c[k] and not Path(c[k]).is_file():raise ValueError('Không tìm thấy '+k)
+    except Exception as e:messagebox.showerror('Lỗi',str(e));return
+    stop.clear();busy=True;go.configure(state='disabled');views=['front view, facing camera','strict side profile, 90 degree view','rear view, back facing camera'] if c['angles'] else ['']*c['count'];views=['']*4 if sweep else views;run_started=time.monotonic();total_text.set(f"Tổng: 0/{len(views)} ảnh");overall.configure(value=0);live("wait",None,"Đang chuẩn bị")
+    def worker():
+        try:
+            info=engine.api('/object_info');src=engine.upload(c['source']) if c['source'] else None;face=engine.upload(c['face']) if c['face_enabled'] else None
+            q.put(('status',f'FaceID: {bool(face)} | FaceDetailer: {c["detail"]} | 3 góc: {c["angles"]}'))
+            if c['pose']:c['pose_uploaded']=engine.upload(c['pose'])
+            fixed=c["seed"] if c["seed"]>=0 else random.randrange(2**32)
+            for i,angle in enumerate(views):
+                if stop.is_set():raise RuntimeError("Đã dừng.")
+                started=time.monotonic()
+                job=dict(c);job['seed']=c['seed'] if c['seed']>=0 else random.randrange(2**32)
+                if c['angles']:job['seed']=fixed
+                if sweep:job.update(seed=fixed,face_weight=[0.65,.85,1.,1.2][i])
+                q.put(('status',f'Seed: {job["seed"]}'))
+                q.put(('status',f'Đang tạo ảnh {i+1}/{len(views)}'))
+                graph=engine.graph(job,info,src,face,angle)
+                q.put(('status','Workflow: '+', '.join(n['class_type'] for n in graph.values())))
+                for data in engine.execute(graph,stop,lambda phase,pct,label:q.put(("live",(phase,pct,f"Ảnh {i+1}/{len(views)} | {label}")))):
+                    path=OUT/(uuid.uuid4().hex+'.png');path.write_bytes(data);path.with_suffix('.json').write_text(json.dumps({**job,'angle':angle,'seconds':round(time.monotonic()-started,2),'workflow':graph},ensure_ascii=False,indent=2),encoding='utf-8');q.put(('image',path))
+                q.put(('status',f'Ảnh {i+1}: {time.monotonic()-started:.1f} giây | Weight {job["face_weight"]}'))
+                q.put(('progress',(i+1,len(views))))
+            q.put(('status','Hoàn thành. Ảnh đã lưu.'));q.put(('live',('success',100,'Hoàn thành')))
+        except Exception as e:q.put(('status','Lỗi: '+str(e)));q.put(('live',('error',0,'Đã dừng' if stop.is_set() else 'Lỗi')))
+        finally:q.put(('done',None))
+    threading.Thread(target=worker,daemon=True).start()
+go=ttk.Button(footer,text='TẠO ẢNH',command=run);go.pack(fill='x')
+bar=ttk.Frame(footer);bar.pack(fill='x');ttk.Button(bar,text='Dừng',command=stop.set).pack(side='left',expand=True,fill='x');ttk.Button(bar,text='Thử 4 Weight',command=lambda:run(True)).pack(side='left',expand=True,fill='x');ttk.Button(bar,text='Thư mục ảnh',command=lambda:os.startfile(OUT)).pack(side='left',expand=True,fill='x')
+ttk.Label(right,text='Ảnh kết quả',font=('Segoe UI',18)).pack();preview=ttk.Label(right);preview.pack(fill='both',expand=True);gallery=tk.Listbox(right,height=4,bg='#252d3b',fg='white');gallery.pack(fill='x')
+def show(path):
+    im=Image.open(path);im.thumbnail((max(180,right.winfo_width()-25),max(150,root.winfo_height()-410)));photo=ImageTk.PhotoImage(im);preview.configure(image=photo);preview.image=photo
+gallery.bind('<<ListboxSelect>>',lambda e:show(files[gallery.curselection()[0]]) if gallery.curselection() else None)
+def use_face():
+    if gallery.curselection():path=files[gallery.curselection()[0]]
+    elif files:path=files[-1]
+    else:return
+    V['face'].set(str(path));face_on.set(True)
+def face_preview(*args):
+    try:
+        im=Image.open(V['face'].get());im.thumbnail((120,120));photo=ImageTk.PhotoImage(im);ref.configure(image=photo);ref.image=photo
+    except Exception:ref.configure(image='');ref.image=None
+ref=ttk.Label(right);ref.pack();V['face'].trace_add('write',face_preview)
+ttk.Button(right,text='Dùng ảnh kết quả làm FaceID (khóa tham chiếu)',command=use_face).pack(fill='x')
+def reuse_seed():
+    if not files:return
+    path=files[gallery.curselection()[0]] if gallery.curselection() else files[-1]
+    V['seed'].set(str(json.loads(path.with_suffix('.json').read_text(encoding='utf-8'))['seed']))
+ttk.Button(right,text='Dùng lại seed ảnh đã chọn',command=reuse_seed).pack(fill='x')
+def compare():
+    if not files:return
+    path=files[gallery.curselection()[0]] if gallery.curselection() else files[-1]
+    other=filedialog.askopenfilename(title='Chọn ảnh so sánh',filetypes=[('Ảnh','*.png *.jpg *.jpeg *.webp')])
+    if not other:return
+    top=tk.Toplevel(root);top.title('So sánh ảnh');top.photos=[]
+    for name,p in [('Kết quả',path),('Ảnh so sánh',other)]:
+        frame=ttk.Frame(top);frame.pack(side='left');ttk.Label(frame,text=name).pack();im=Image.open(p);im.thumbnail((root.winfo_screenwidth()//2-60,root.winfo_screenheight()-160));photo=ImageTk.PhotoImage(im);top.photos.append(photo);ttk.Label(frame,image=photo).pack()
+def refine_selected():
+    if busy:return
+    path=files[gallery.curselection()[0]] if gallery.curselection() else (files[-1] if files else filedialog.askopenfilename(filetypes=[('Ảnh','*.png *.jpg *.jpeg *.webp')]))
+    if path:run(refine_path=path)
+ttk.Button(right,text='Sửa riêng khuôn mặt',command=refine_selected).pack(fill='x')
+def zoom_face():
+    path=files[gallery.curselection()[0]] if gallery.curselection() else (files[-1] if files else None)
+    if not path:return
+    top=tk.Toplevel(root);top.title('Phóng ảnh – kéo để xem chi tiết');im=Image.open(path);im=im.resize((im.width*2,im.height*2),Image.Resampling.LANCZOS);top.photo=ImageTk.PhotoImage(im);cv=tk.Canvas(top,width=800,height=650);cv.pack(fill='both',expand=True);cv.create_image(0,0,anchor='nw',image=top.photo);cv.configure(scrollregion=cv.bbox('all'));cv.bind('<ButtonPress-1>',lambda e:cv.scan_mark(e.x,e.y));cv.bind('<B1-Motion>',lambda e:cv.scan_dragto(e.x,e.y,gain=1))
+ttk.Button(right,text='Phóng ảnh kiểm tra mặt',command=zoom_face).pack(fill='x')
+ttk.Button(right,text='So sánh ảnh cạnh nhau',command=compare).pack(fill='x')
+vram=tk.StringVar(value='VRAM: chưa đo');ttk.Label(right,textvariable=vram).pack()
+def monitor():
+    def read():
+        try:
+            d=engine.api('/system_stats')['devices'][0];q.put(('vram',f'VRAM: {(d["vram_total"]-d["vram_free"])/2**30:.2f} / {d["vram_total"]/2**30:.2f} GiB'))
+        except Exception:q.put(('vram','VRAM: không đọc được'))
+    threading.Thread(target=read,daemon=True).start();root.after(10000,monitor)
+root.after(1000,monitor)
+log=tk.Text(right,height=4,bg='#252d3b',fg='white');log.pack(fill='x')
+def poll():
+    global busy
+    try:
+        while True:
+            k,v=q.get_nowait()
+            if k=='status':
+                status.set(v[:1500]);line=str(datetime.datetime.now())+' '+v+'\n';log.insert('end',line);log.see('end')
+                with (BASE/'studio.log').open('a',encoding='utf-8') as f:f.write(line)
+            elif k=='vram':vram.set(v)
+            elif k=='progress':overall.configure(value=100*v[0]/v[1]);total_text.set(f'Tổng: {v[0]}/{v[1]} ảnh — {100*v[0]/v[1]:.0f}% đã lưu')
+            elif k=='live':live(*v)
+            elif k=='image':files.append(v);gallery.insert('end',v.name+' | seed '+str(json.loads(v.with_suffix('.json').read_text(encoding='utf-8'))['seed']));show(v)
+            elif k=='done':busy=False;go.configure(state='normal')
+    except queue.Empty:pass
+    if busy:
+        sec=int(time.monotonic()-run_started);clock.set(f"{sec//60:02d}:{sec%60:02d}")
+    root.after(150,poll)
+if (BASE/'settings.json').exists():
+    try:load(BASE/'settings.json')
+    except Exception:pass
+root.after(150,poll);root.mainloop()
