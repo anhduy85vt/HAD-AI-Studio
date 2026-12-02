@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk,filedialog,messagebox
+from tkinter import ttk,filedialog,messagebox,simpledialog
 from pathlib import Path
 import json,threading,queue,os,uuid
 from PIL import Image,ImageTk
@@ -181,7 +181,7 @@ def refresh_characters():
     except Exception as e:messagebox.showerror('Character Profile',str(e))
 def save_character():
     try:
-        name=char_name.get().strip() or __import__('tkinter').simpledialog.askstring('Character Profile','Tên nhân vật mới')
+        name=char_name.get().strip() or simpledialog.askstring('Character Profile','Tên nhân vật mới')
         if not name:return
         characters.save_profile(name,config());refresh_characters();char_name.set(name)
         messagebox.showinfo('Character Profile','Đã lưu profile và tạo lịch sử phiên bản nếu profile đã tồn tại.')
@@ -197,7 +197,6 @@ def restore_character():
         if not name:raise ValueError('Chọn profile nhân vật')
         versions=characters.list_versions(name)
         if not versions:raise ValueError('Profile chưa có phiên bản cũ')
-        from tkinter import simpledialog
         version=simpledialog.askstring('Khôi phục phiên bản','Nhập tên phiên bản:\n'+'\n'.join(versions),initialvalue=versions[-1])
         if version:
             characters.restore_version(name,version);load(characters.load_profile(name))
@@ -313,6 +312,16 @@ def refine_selected():
     path=files[gallery.curselection()[0]] if gallery.curselection() else (files[-1] if files else filedialog.askopenfilename(filetypes=[('Ảnh','*.png *.jpg *.jpeg *.webp')]))
     if path:run(refine_path=path)
 ttk.Button(right,text='Sửa riêng khuôn mặt',command=refine_selected).pack(fill='x')
+def restore_selected_settings():
+    try:
+        if not files:raise ValueError('Chưa có ảnh trong thư viện')
+        path=files[gallery.curselection()[0]] if gallery.curselection() else files[-1]
+        sidecar=path.with_suffix('.json')
+        if not sidecar.is_file():raise FileNotFoundError('Ảnh này chưa có metadata JSON')
+        load(json.loads(sidecar.read_text(encoding='utf-8')))
+        messagebox.showinfo('Khôi phục','Đã khôi phục thông số từ ảnh đã chọn.')
+    except Exception as e:messagebox.showerror('Khôi phục thông số',str(e))
+ttk.Button(right,text='Khôi phục thông số ảnh đã chọn',command=restore_selected_settings).pack(fill='x')
 def zoom_face():
     path=files[gallery.curselection()[0]] if gallery.curselection() else (files[-1] if files else None)
     if not path:return
@@ -348,5 +357,13 @@ def poll():
 if (BASE/'settings.json').exists():
     try:load(BASE/'settings.json')
     except Exception:pass
+# Load the existing output gallery on startup, preserving image/JSON pairs.
+for existing in sorted(OUT.glob('*.png'),key=lambda p:p.stat().st_mtime):
+    files.append(existing)
+    try:
+        meta=json.loads(existing.with_suffix('.json').read_text(encoding='utf-8'))
+        gallery.insert('end',existing.name+' | seed '+str(meta.get('seed','?')))
+    except Exception:
+        gallery.insert('end',existing.name+' | no metadata')
 refresh_characters()
 root.after(150,poll);root.mainloop()
