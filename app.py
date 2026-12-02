@@ -4,9 +4,10 @@ from pathlib import Path
 import json,threading,queue,os,uuid
 from PIL import Image,ImageTk
 import lora_tools
+import character_manager as characters
 import engine, random, datetime, time
 BASE=Path(__file__).resolve().parent; OUT=BASE/'outputs';OUT.mkdir(exist_ok=True)
-root=tk.Tk();root.title('HAD AI Studio V3.1');root.geometry(f'{min(1320,root.winfo_screenwidth()-60)}x{min(900,root.winfo_screenheight()-100)}');root.configure(bg='#171b24')
+root=tk.Tk();root.title('HAD AI Studio V3.2');root.geometry(f'{min(1320,root.winfo_screenwidth()-60)}x{min(900,root.winfo_screenheight()-100)}');root.configure(bg='#171b24')
 style=ttk.Style();style.theme_use('clam');style.configure('.',background='#171b24',foreground='#e8edf5',fieldbackground='#252d3b');style.configure('TButton',background='#34445b');style.map('TCombobox',fieldbackground=[('readonly','#252d3b')],foreground=[('readonly','#ffffff')])
 pane=ttk.Panedwindow(root,orient='horizontal');pane.pack(fill='both',expand=True)
 outer=ttk.Frame(pane);right=ttk.Frame(pane,padding=8);pane.add(outer,weight=1);pane.add(right,weight=1)
@@ -18,7 +19,7 @@ root.bind_all('<MouseWheel>',wheel)
 footer=ttk.Frame(outer,padding=5);footer.pack(side='bottom',fill='x',before=canvas)
 stop=threading.Event()
 
-ttk.Label(left,text='HAD AI Studio V3.1',font=('Segoe UI',22,'bold')).pack(anchor='w')
+ttk.Label(left,text='HAD AI Studio V3.2',font=('Segoe UI',22,'bold')).pack(anchor='w')
 V={}; combos={}; q=queue.Queue();busy=False;photos=[];files=[]
 def field(parent,key,label,default,choices=None,width=14):
     row=ttk.Frame(parent);row.pack(fill='x',pady=2);ttk.Label(row,text=label,width=17).pack(side='left');v=V[key]=tk.StringVar(value=str(default))
@@ -67,10 +68,12 @@ for role in ("face", "body", "style"):
         "base_model": tk.StringVar(value="Auto"),
         "model_strength": tk.StringVar(value="0.8"),
         "clip_strength": tk.StringVar(value="0.8"),
-        "trigger": tk.StringVar(value="")
+        "trigger": tk.StringVar(value=""),
+        "enabled": tk.BooleanVar(value=False)
     }
     role_vars[role] = values
 
+    ttk.Checkbutton(box, text="Enable role", variable=values["enabled"]).pack(anchor="w")
     ttk.Label(box, text="LoRA file").pack(anchor="w")
     combo = ttk.Combobox(box, textvariable=values["file"], values=[""], state="readonly")
     combo.pack(fill="x")
@@ -149,7 +152,7 @@ toggle(left,'3 góc trước / nghiêng / sau (theo prompt)',angles)
 def config():return {'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
 def save(path):Path(path).write_text(json.dumps(config(),ensure_ascii=False,indent=2),encoding='utf-8')
 def load(path):
-    c=json.loads(Path(path).read_text(encoding='utf-8'))
+    c=path if isinstance(path,dict) else json.loads(Path(path).read_text(encoding='utf-8'))
     for k,v in V.items():
         if k in c:v.set(c[k])
     for t,k in [(prompt,'prompt'),(neg,'negative')]:t.delete('1.0','end');t.insert('1.0',c.get(k,''))
@@ -168,7 +171,43 @@ def profile(save_mode):
         p=(filedialog.asksaveasfilename(defaultextension='.json') if save_mode else filedialog.askopenfilename(filetypes=[('Profile','*.json')]))
         if p:(save if save_mode else load)(p)
     except Exception as e:messagebox.showerror('Profile',str(e))
-r=ttk.Frame(left);r.pack(fill='x');ttk.Button(r,text='Lưu profile',command=lambda:profile(True)).pack(side='left');ttk.Button(r,text='Mở profile',command=lambda:profile(False)).pack(side='left')
+r=ttk.Frame(left);r.pack(fill='x');ttk.Button(r,text='Lưu profile JSON',command=lambda:profile(True)).pack(side='left');ttk.Button(r,text='Mở profile JSON',command=lambda:profile(False)).pack(side='left')
+char_box=ttk.LabelFrame(left,text='Character Profile — dùng chung Desktop / iPhone');char_box.pack(fill='x',pady=4)
+char_name=tk.StringVar();char_combo=ttk.Combobox(char_box,textvariable=char_name,state='readonly');char_combo.pack(fill='x')
+def refresh_characters():
+    try:
+        names=characters.list_profiles();char_combo['values']=names
+        if names and char_name.get() not in names:char_name.set(names[0])
+    except Exception as e:messagebox.showerror('Character Profile',str(e))
+def save_character():
+    try:
+        name=char_name.get().strip() or __import__('tkinter').simpledialog.askstring('Character Profile','Tên nhân vật mới')
+        if not name:return
+        characters.save_profile(name,config());refresh_characters();char_name.set(name)
+        messagebox.showinfo('Character Profile','Đã lưu profile và tạo lịch sử phiên bản nếu profile đã tồn tại.')
+    except Exception as e:messagebox.showerror('Character Profile',str(e))
+def open_character():
+    try:
+        if not char_name.get():raise ValueError('Chọn profile nhân vật')
+        load(characters.load_profile(char_name.get()))
+    except Exception as e:messagebox.showerror('Character Profile',str(e))
+def restore_character():
+    try:
+        name=char_name.get()
+        if not name:raise ValueError('Chọn profile nhân vật')
+        versions=characters.list_versions(name)
+        if not versions:raise ValueError('Profile chưa có phiên bản cũ')
+        from tkinter import simpledialog
+        version=simpledialog.askstring('Khôi phục phiên bản','Nhập tên phiên bản:\n'+'\n'.join(versions),initialvalue=versions[-1])
+        if version:
+            characters.restore_version(name,version);load(characters.load_profile(name))
+    except Exception as e:messagebox.showerror('Character Profile',str(e))
+buttons=ttk.Frame(char_box);buttons.pack(fill='x')
+ttk.Button(buttons,text='Lưu nhân vật',command=save_character).pack(side='left',expand=True,fill='x')
+ttk.Button(buttons,text='Mở nhân vật',command=open_character).pack(side='left',expand=True,fill='x')
+ttk.Button(buttons,text='Lịch sử / Khôi phục',command=restore_character).pack(side='left',expand=True,fill='x')
+ttk.Button(char_box,text='Làm mới danh sách',command=refresh_characters).pack(fill='x')
+
 status=tk.StringVar(value='Khởi động ComfyUI trước.')
 phase_text=tk.StringVar(value='Đang chờ'); total_text=tk.StringVar(value='Tổng: 0/0 ảnh'); clock=tk.StringVar(value='00:00')
 pr=ttk.Frame(footer);pr.pack(fill='x');ttk.Label(pr,textvariable=phase_text).pack(side='left');ttk.Label(pr,textvariable=clock).pack(side='right')
@@ -309,4 +348,5 @@ def poll():
 if (BASE/'settings.json').exists():
     try:load(BASE/'settings.json')
     except Exception:pass
+refresh_characters()
 root.after(150,poll);root.mainloop()
