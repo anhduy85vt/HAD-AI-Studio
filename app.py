@@ -474,9 +474,17 @@ def reset_to_new_profile():
     dual.set(True);detail.set(False);angles.set(False)
     char_name.set('')
 
-# Do not auto-load settings.json or select a saved Character Profile at launch.
-# This prevents an old character's FaceID/LoRA configuration from leaking into a new session.
-reset_to_new_profile()
+# Restore the last working session on launch; fall back to a clean profile only once.
+SESSION_FILE = BASE / 'last_session.json'
+try:
+    if SESSION_FILE.is_file():
+        load(SESSION_FILE)
+        status.set('Đã khôi phục phiên làm việc gần nhất.')
+    else:
+        reset_to_new_profile()
+except Exception as e:
+    reset_to_new_profile()
+    status.set('Không thể khôi phục phiên trước: ' + str(e))
 # Load the existing output gallery on startup, preserving image/JSON pairs.
 for existing in sorted(OUT.glob('*.png'),key=lambda p:p.stat().st_mtime):
     files.append(existing)
@@ -486,4 +494,32 @@ for existing in sorted(OUT.glob('*.png'),key=lambda p:p.stat().st_mtime):
     except Exception:
         gallery.insert('end',existing.name+' | no metadata')
 refresh_characters()
+
+# Auto-save the complete UI state after a short debounce whenever a control changes.
+_autosave_job = None
+def schedule_autosave(*_):
+    global _autosave_job
+    if _autosave_job is not None:
+        try: root.after_cancel(_autosave_job)
+        except Exception: pass
+    _autosave_job = root.after(450, autosave_session)
+
+def autosave_session():
+    global _autosave_job
+    _autosave_job = None
+    try:
+        SESSION_FILE.write_text(json.dumps(config(), ensure_ascii=False, indent=2), encoding='utf-8')
+    except Exception as e:
+        status.set('Lỗi tự lưu phiên: ' + str(e))
+
+for var in list(V.values()) + [v for fields in role_vars.values() for v in fields.values()] + list(body_shape_vars.values()) + [lora_on, face_on, identity_base, dual, detail, angles] + list(smart_vars.values()):
+    var.trace_add('write', schedule_autosave)
+prompt.bind('<KeyRelease>', schedule_autosave)
+neg.bind('<KeyRelease>', schedule_autosave)
+
+def close_studio():
+    autosave_session()
+    root.destroy()
+
+root.protocol('WM_DELETE_WINDOW', close_studio)
 root.after(150,poll);root.mainloop()
