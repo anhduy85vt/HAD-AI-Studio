@@ -95,6 +95,29 @@ for role in ("face", "body", "style"):
     ttk.Label(box, text="Trigger words").pack(anchor="w")
     ttk.Entry(box, textvariable=values["trigger"]).pack(fill="x")
 
+# Body Shape Control
+body_shape_vars = {}
+body_shape_panel = ttk.LabelFrame(left, text='Body Shape Control — điều chỉnh vóc dáng')
+body_shape_panel.pack(fill='x', pady=5)
+body_shape_options = {
+ 'height': ('Chiều cao / chân', ['Theo prompt','Thấp','Trung bình','Cao','Chân dài']),
+ 'bust': ('Vòng ngực', ['Theo prompt','Nhỏ tự nhiên','Tự nhiên','Đầy đặn','Rất đầy đặn']),
+ 'waist': ('Vòng eo', ['Theo prompt','Tự nhiên','Thon','Rất thon']),
+ 'hips': ('Hông', ['Theo prompt','Hẹp','Cân đối','Rộng','Rất rộng']),
+ 'curves': ('Đường cong', ['Theo prompt','Thẳng','Cân đối','Cong quyến rũ','Đồng hồ cát']),
+ 'thighs': ('Đùi', ['Theo prompt','Thon','Cân đối','Đầy đặn','Săn chắc']),
+ 'muscle': ('Cơ bắp', ['Theo prompt','Mềm mại','Tự nhiên','Săn chắc','Thể thao'])
+}
+for key, (label, options) in body_shape_options.items():
+    row = ttk.Frame(body_shape_panel)
+    row.pack(fill='x', padx=5, pady=2)
+    ttk.Label(row, text=label, width=17).pack(side='left')
+    var = tk.StringVar(value='Theo prompt')
+    body_shape_vars[key] = var
+    ttk.Combobox(row, textvariable=var, values=options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
+def reset_body_shape():
+    for var in body_shape_vars.values(): var.set('Theo prompt')
+ttk.Button(body_shape_panel, text='Đặt lại vóc dáng', command=reset_body_shape).pack(fill='x', padx=5, pady=3)
 def textbox(label,default,h):
     ttk.Label(left,text=label).pack(anchor='w');t=tk.Text(left,height=h,width=55,bg='#252d3b',fg='white',insertbackground='white',wrap='word');t.pack(fill='x');t.insert('1.0',default);return t
 prompt=textbox('Prompt (tiếng Anh)','Full body fashion photograph, head to toe, feet visible, young adult woman, natural skin texture, detailed eyes, wide shot',4)
@@ -149,7 +172,7 @@ toggle(left,'Dual Pass (toàn thân rồi sửa mặt)',dual)
 toggle(left,'FaceDetailer (cần addon)',detail)
 toggle(left,'3 góc trước / nghiêng / sau (theo prompt)',angles)
 
-def config():return {'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
+def config():return {'body_shape':{k:v.get() for k,v in body_shape_vars.items()},'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
 def save(path):Path(path).write_text(json.dumps(config(),ensure_ascii=False,indent=2),encoding='utf-8')
 def load(path):
     c=path if isinstance(path,dict) else json.loads(Path(path).read_text(encoding='utf-8'))
@@ -159,6 +182,7 @@ def load(path):
     lora_on.set(c.get('lora_enabled',True))
     for k,v in smart_vars.items():v.set(k in c.get('smart_negative','').split(','))
     identity_base.set(c.get('identity_base',True));dual.set(c.get('dual',True));face_on.set(c.get('face_enabled',bool(c.get('face'))));detail.set(c.get('detail',False));angles.set(c.get('angles',False))
+    for key, var in body_shape_vars.items(): var.set(c.get("body_shape", {}).get(key, "Theo prompt"))
     roles = c.get("lora_roles", {})
     for role, fields in role_vars.items():
         saved = roles.get(role, {})
@@ -257,6 +281,17 @@ def run(sweep=False,refine_path=None):
         if c['pose'] and (not Path(c['pose']).is_file() or not c['controlnet']):raise ValueError('Chọn ảnh xương và model ControlNet SDXL')
         camera={'Toàn thân':'(full body:1.4), wide shot, entire person from head to shoes, feet visible, camera pulled back','Bán thân':'medium shot, waist up','Chân dung':'close-up portrait'}
         if c['camera'] in camera:c['prompt']=camera[c['camera']]+', '+c['prompt']
+        shape_tokens = {
+            'height': {'Thấp':'shorter stature','Trung bình':'average height','Cao':'tall woman','Chân dài':'tall woman, long legs'},
+            'bust': {'Nhỏ tự nhiên':'small natural bust','Tự nhiên':'natural bust','Đầy đặn':'full natural bust','Rất đầy đặn':'very full natural bust'},
+            'waist': {'Tự nhiên':'natural waist','Thon':'slim defined waist','Rất thon':'very slim waist'},
+            'hips': {'Hẹp':'narrow hips','Cân đối':'balanced hips','Rộng':'wide hips','Rất rộng':'very wide hips'},
+            'curves': {'Thẳng':'straight body shape','Cân đối':'balanced body proportions','Cong quyến rũ':'curvy figure','Đồng hồ cát':'hourglass figure'},
+            'thighs': {'Thon':'slim thighs','Cân đối':'balanced thighs','Đầy đặn':'full thighs','Săn chắc':'toned thighs'},
+            'muscle': {'Mềm mại':'soft natural physique','Tự nhiên':'natural physique','Săn chắc':'toned physique','Thể thao':'athletic physique'}
+        }
+        selected_shape = [shape_tokens[k][v] for k, v in c.get('body_shape', {}).items() if k in shape_tokens and v in shape_tokens[k]]
+        if selected_shape: c['prompt'] = c['prompt'] + ', ' + ', '.join(selected_shape)
         if c['camera']=='Toàn thân':c['negative']+=', close-up, cropped legs, cropped feet, out of frame'
         if not (0<=c['face_weight']<=2 and 0<c['detail_denoise']<=1 and 1<=c['detail_steps']<=100):raise ValueError('Thông số nâng cao không hợp lệ')
         if not (0<=c['face_v2']<=3 and 0<=c['face_start']<c['face_end']<=1 and 0<=c['face_lora']<=2 and 0<=c['lora_strength']<=2):raise ValueError('Kiểm tra trọng số và Start/End.')
@@ -427,6 +462,7 @@ def reset_to_new_profile():
     }
     for key,var in V.items():
         if key in blank: var.set(blank[key])
+    reset_body_shape()
     prompt.delete('1.0','end');prompt.insert('1.0',blank['prompt'])
     neg.delete('1.0','end');neg.insert('1.0',blank['negative'])
     for key,var in smart_vars.items():var.set(False)
