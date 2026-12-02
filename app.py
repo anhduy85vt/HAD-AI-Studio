@@ -177,8 +177,23 @@ char_name=tk.StringVar();char_combo=ttk.Combobox(char_box,textvariable=char_name
 def refresh_characters():
     try:
         names=characters.list_profiles();char_combo['values']=names
-        if names and char_name.get() not in names:char_name.set(names[0])
+        # Keep the selector empty on a fresh session; never preselect an old character.
+        if char_name.get() and char_name.get() not in names:char_name.set('')
     except Exception as e:messagebox.showerror('Character Profile',str(e))
+def create_new_profile():
+    try:
+        name=simpledialog.askstring('Tạo Profile mới','Nhập tên profile mới:')
+        if not name or not name.strip():return
+        name=name.strip()
+        if name in characters.list_profiles():
+            messagebox.showwarning('Tạo Profile mới','Tên profile đã tồn tại. Hãy chọn tên khác.')
+            return
+        reset_to_new_profile()
+        characters.save_profile(name,config())
+        refresh_characters();char_name.set(name)
+        status.set('Đã tạo profile mới: '+name+' — cấu hình trống, sẵn sàng thiết lập.')
+    except Exception as e:messagebox.showerror('Tạo Profile mới',str(e))
+
 def save_character():
     try:
         name=char_name.get().strip() or simpledialog.askstring('Character Profile','Tên nhân vật mới')
@@ -202,6 +217,7 @@ def restore_character():
             characters.restore_version(name,version);load(characters.load_profile(name))
     except Exception as e:messagebox.showerror('Character Profile',str(e))
 buttons=ttk.Frame(char_box);buttons.pack(fill='x')
+ttk.Button(buttons,text='＋ Tạo Profile mới',command=create_new_profile).pack(side='left',expand=True,fill='x')
 ttk.Button(buttons,text='Lưu nhân vật',command=save_character).pack(side='left',expand=True,fill='x')
 ttk.Button(buttons,text='Mở nhân vật',command=open_character).pack(side='left',expand=True,fill='x')
 ttk.Button(buttons,text='Lịch sử / Khôi phục',command=restore_character).pack(side='left',expand=True,fill='x')
@@ -354,9 +370,77 @@ def poll():
     if busy:
         sec=int(time.monotonic()-run_started);clock.set(f"{sec//60:02d}:{sec%60:02d}")
     root.after(150,poll)
-if (BASE/'settings.json').exists():
-    try:load(BASE/'settings.json')
-    except Exception:pass
+# Start with a fresh, unsaved configuration on every launch.
+# Existing settings.json remains on disk as a backup, but is never auto-loaded.
+def reset_to_new_profile():
+    blank = {
+        'prompt': 'Full body fashion photograph, head to toe, feet visible, adult woman, natural skin texture, detailed eyes, wide shot',
+        'negative': 'blurry, bad anatomy, extra limbs, cropped feet, close-up, plastic skin, watermark',
+        'lora_enabled': False,
+        'smart_negative': '',
+        'face_enabled': False,
+        'identity_base': False,
+        'dual': True,
+        'detail': False,
+        'angles': False,
+        'width': '832',
+        'height': '1216',
+        'count': '1',
+        'steps': '28',
+        'cfg': '5',
+        'denoise': '0.55',
+        'sampler': 'dpmpp_2m_sde',
+        'scheduler': 'karras',
+        'seed': '-1',
+        'upscale': 'Không',
+        'source': '',
+        'face': '',
+        'face_weight': '0.8',
+        'face_v2': '1.0',
+        'face_start': '0',
+        'face_end': '1',
+        'face_lora': '0.6',
+        'lora_strength': '0.8',
+        'face_size': '768',
+        'face_feather': '20',
+        'detail_steps': '20',
+        'detail_denoise': '0.4',
+        'camera': 'Theo prompt',
+        'controlnet': '',
+        'pose': '',
+        'pose_strength': '0.8',
+        'model': V['model'].get(),
+        'lora': '',
+        'lora2': '',
+        'lora3': '',
+        'lora_base': 'Auto',
+        'lora_base2': 'Auto',
+        'lora_base3': 'Auto',
+        'lora_strength2': '0.8',
+        'lora_strength3': '0.8',
+        'lora_clip': '',
+        'lora_clip2': '',
+        'lora_clip3': '',
+        'lora_trigger': '',
+        'lora_trigger2': '',
+        'lora_trigger3': ''
+    }
+    for key,var in V.items():
+        if key in blank: var.set(blank[key])
+    prompt.delete('1.0','end');prompt.insert('1.0',blank['prompt'])
+    neg.delete('1.0','end');neg.insert('1.0',blank['negative'])
+    for key,var in smart_vars.items():var.set(False)
+    for role,fields in role_vars.items():
+        for key,var in fields.items():
+            defaults={'file':'','base_model':'Auto','model_strength':'0.8','clip_strength':'0.8','trigger':'','enabled':False}
+            var.set(defaults[key])
+    lora_on.set(False);face_on.set(False);identity_base.set(False)
+    dual.set(True);detail.set(False);angles.set(False)
+    char_name.set('')
+
+# Do not auto-load settings.json or select a saved Character Profile at launch.
+# This prevents an old character's FaceID/LoRA configuration from leaking into a new session.
+reset_to_new_profile()
 # Load the existing output gallery on startup, preserving image/JSON pairs.
 for existing in sorted(OUT.glob('*.png'),key=lambda p:p.stat().st_mtime):
     files.append(existing)
