@@ -128,6 +128,8 @@ for key, (label, options) in body_shape_options.items():
     body_shape_vars[key] = var
     ttk.Combobox(row, textvariable=var, values=options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
 
+field(body_shape_panel, 'body_shape_strength', 'Độ ưu tiên vóc dáng', '1.35', ['1.0','1.15','1.3','1.45','1.6'])
+
 # Skin tone is a prompt-level body attribute; it does not modify Face LoRA identity.
 skin_tone_var = tk.StringVar(value='Theo prompt')
 skin_tone_options = ['Theo prompt', 'Trắng sáng', 'Trắng hồng', 'Trắng tự nhiên', 'Vàng sáng', 'Vàng tự nhiên', 'Da bánh mật', 'Da nâu']
@@ -359,17 +361,62 @@ def run(sweep=False,refine_path=None):
         if c['pose'] and (not Path(c['pose']).is_file() or not c['controlnet']):raise ValueError('Chọn ảnh xương và model ControlNet SDXL')
         camera={'Toàn thân':'(full body:1.4), wide shot, entire person from head to shoes, feet visible, camera pulled back','Bán thân':'medium shot, waist up','Chân dung':'close-up portrait'}
         if c['camera'] in camera:c['prompt']=camera[c['camera']]+', '+c['prompt']
+        # Body Shape Control V2: weighted SDXL prompt tokens instead of weak plain keywords.
+        # The weight is adjustable; only explicitly selected controls are injected.
         shape_tokens = {
-            'height': {'Thấp':'shorter stature','Trung bình':'average height','Cao':'tall woman','Chân dài':'tall woman, long legs'},
-            'bust': {'Nhỏ tự nhiên':'small natural bust','Tự nhiên':'natural bust','Đầy đặn':'full natural bust','Rất đầy đặn':'very full natural bust'},
-            'waist': {'Tự nhiên':'natural waist','Thon':'slim defined waist','Rất thon':'very slim waist'},
-            'hips': {'Hẹp':'narrow hips','Cân đối':'balanced hips','Rộng':'wide hips','Rất rộng':'very wide hips'},
-            'curves': {'Thẳng':'straight body shape','Cân đối':'balanced body proportions','Cong quyến rũ':'curvy figure','Đồng hồ cát':'hourglass figure'},
-            'thighs': {'Thon':'slim thighs','Cân đối':'balanced thighs','Đầy đặn':'full thighs','Săn chắc':'toned thighs'},
-            'muscle': {'Mềm mại':'soft natural physique','Tự nhiên':'natural physique','Săn chắc':'toned physique','Thể thao':'athletic physique'}
+            'height': {
+                'Thấp': 'shorter adult woman, petite stature, shorter legs',
+                'Trung bình': 'average adult female height, balanced leg length',
+                'Cao': 'tall adult woman, long vertical proportions',
+                'Chân dài': 'long legs, long-legged proportions, elongated lower body'
+            },
+            'bust': {
+                'Nhỏ tự nhiên': 'small natural bust, subtle chest proportions',
+                'Tự nhiên': 'natural medium bust, anatomically balanced chest',
+                'Đầy đặn': 'full natural bust, fuller chest proportions',
+                'Rất đầy đặn': 'very full natural bust, prominent but realistic chest proportions'
+            },
+            'waist': {
+                'Tự nhiên': 'natural waist width, realistic torso proportions',
+                'Thon': 'slim defined waist, narrower midsection',
+                'Rất thon': 'very slim defined waist, distinctly narrow midsection'
+            },
+            'hips': {
+                'Hẹp': 'narrow hips, slim pelvic silhouette',
+                'Cân đối': 'balanced hip width, proportional pelvis',
+                'Rộng': 'wide hips, fuller hip silhouette',
+                'Rất rộng': 'very wide hips, pronounced hip width'
+            },
+            'curves': {
+                'Thẳng': 'straight body silhouette, minimal waist-to-hip contrast',
+                'Cân đối': 'balanced feminine body proportions, moderate natural curves',
+                'Cong quyến rũ': 'curvy feminine figure, pronounced waist-to-hip contrast',
+                'Đồng hồ cát': 'hourglass figure, narrow defined waist, full hips, balanced bust-to-hip proportions'
+            },
+            'thighs': {
+                'Thon': 'slim thighs, narrow upper legs',
+                'Cân đối': 'balanced thigh volume, proportional upper legs',
+                'Đầy đặn': 'fuller thighs, fuller upper-leg volume',
+                'Săn chắc': 'toned firm thighs, athletic upper legs'
+            },
+            'muscle': {
+                'Mềm mại': 'soft natural physique, gentle muscle definition',
+                'Tự nhiên': 'natural untrained physique, subtle muscle definition',
+                'Săn chắc': 'toned physique, visible but moderate muscle definition',
+                'Thể thao': 'athletic physique, defined functional musculature'
+            }
         }
-        selected_shape = [shape_tokens[k][v] for k, v in c.get('body_shape', {}).items() if k in shape_tokens and v in shape_tokens[k]]
-        if selected_shape: c['prompt'] = c['prompt'] + ', ' + ', '.join(selected_shape)
+        body_weight = float(c.get('body_shape_strength', 1.35))
+        if not 1.0 <= body_weight <= 1.6:
+            raise ValueError('Độ ưu tiên vóc dáng phải từ 1.0 đến 1.6')
+        selected_shape = [
+            f'({shape_tokens[k][v]}:{body_weight:.2f})'
+            for k, v in c.get('body_shape', {}).items()
+            if k in shape_tokens and v in shape_tokens[k]
+        ]
+        if selected_shape:
+            c['prompt'] = c['prompt'] + ', ' + ', '.join(selected_shape)
+            c['prompt'] += ', (consistent full-body proportions:1.15), (clearly visible body silhouette:1.15)'
         skin_tokens = {
             'Trắng sáng': 'fair light skin tone',
             'Trắng hồng': 'fair skin with a soft pink undertone',
