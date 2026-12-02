@@ -164,7 +164,7 @@ def load(path):
         saved = roles.get(role, {})
         for key, var in fields.items():
             if key in saved:
-                var.set(str(saved[key]))
+                var.set(saved[key])
 
 def profile(save_mode):
     try:
