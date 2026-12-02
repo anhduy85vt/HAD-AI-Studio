@@ -14,7 +14,19 @@ outer=ttk.Frame(pane);right=ttk.Frame(pane,padding=8);pane.add(outer,weight=1);p
 canvas=tk.Canvas(outer,bg='#171b24',highlightthickness=0);scroll=ttk.Scrollbar(outer,orient='vertical',command=canvas.yview);scroll.pack(side='right',fill='y');canvas.pack(side='top',fill='both',expand=True);canvas.configure(yscrollcommand=scroll.set)
 left=ttk.Frame(canvas,padding=8);win=canvas.create_window((0,0),window=left,anchor='nw');left.bind('<Configure>',lambda e:canvas.configure(scrollregion=canvas.bbox('all')));canvas.bind('<Configure>',lambda e:canvas.itemconfigure(win,width=e.width))
 def wheel(e):
-    if str(e.widget).startswith(str(canvas)):canvas.yview_scroll(-int(e.delta/120),'units')
+    if str(e.widget).startswith(str(canvas)):
+        canvas.yview_scroll(-int(e.delta/120),'units')
+
+# A mouse wheel over a read-only dropdown must scroll the settings panel,
+# not cycle through and silently change the selected value.
+def wheel_over_combo(e):
+    delta = -1 if e.delta > 0 else 1 if e.delta < 0 else 0
+    if delta:
+        canvas.yview_scroll(delta, 'units')
+    return 'break'
+
+# Override ttk's default Combobox wheel binding (which changes its value).
+root.bind_class('TCombobox', '<MouseWheel>', wheel_over_combo)
 root.bind_all('<MouseWheel>',wheel)
 footer=ttk.Frame(outer,padding=5);footer.pack(side='bottom',fill='x',before=canvas)
 stop=threading.Event()
