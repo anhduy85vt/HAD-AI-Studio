@@ -135,6 +135,61 @@ skin_row = ttk.Frame(body_shape_panel)
 skin_row.pack(fill='x', padx=5, pady=2)
 ttk.Label(skin_row, text='Màu da', width=17).pack(side='left')
 ttk.Combobox(skin_row, textvariable=skin_tone_var, values=skin_tone_options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
+# Character Accessories — reusable per-character prompt snippets
+accessory_items = []
+accessory_panel = ttk.LabelFrame(left, text='Character Accessories — phụ kiện riêng')
+accessory_panel.pack(fill='x', pady=5)
+accessory_summary = tk.StringVar(value='Chưa có phụ kiện')
+ttk.Label(accessory_panel, textvariable=accessory_summary, wraplength=520).pack(anchor='w', padx=5)
+def refresh_accessory_summary():
+    enabled = [x for x in accessory_items if x.get('enabled', True)]
+    accessory_summary.set('Đang bật: ' + (', '.join(x.get('name','Phụ kiện') for x in enabled) if enabled else 'Chưa có phụ kiện'))
+def edit_accessories():
+    win = tk.Toplevel(root); win.title('Quản lý phụ kiện nhân vật'); win.geometry('620x430')
+    lb = tk.Listbox(win, bg='#252d3b', fg='white', selectmode='browse', height=12)
+    lb.pack(fill='both', expand=True, padx=8, pady=8)
+    def redraw():
+        lb.delete(0, 'end')
+        for item in accessory_items:
+            state = 'BẬT' if item.get('enabled', True) else 'TẮT'
+            lb.insert('end', f"[{state}] {item.get('category','Khác')} — {item.get('name','Phụ kiện')} | {item.get('prompt','')[:65]}")
+        refresh_accessory_summary()
+    def selected():
+        return lb.curselection()[0] if lb.curselection() else None
+    def edit_item(index=None):
+        old = accessory_items[index].copy() if index is not None else {'name':'','category':'Khác','prompt':'','enabled':True}
+        dlg = tk.Toplevel(win); dlg.title('Thêm / sửa phụ kiện'); dlg.transient(win); dlg.grab_set()
+        frm = ttk.Frame(dlg, padding=10); frm.pack(fill='both', expand=True)
+        namev=tk.StringVar(value=old.get('name','')); catv=tk.StringVar(value=old.get('category','Khác')); enabledv=tk.BooleanVar(value=old.get('enabled',True))
+        ttk.Label(frm,text='Tên phụ kiện').pack(anchor='w'); ttk.Entry(frm,textvariable=namev).pack(fill='x')
+        ttk.Label(frm,text='Loại').pack(anchor='w',pady=(8,0))
+        ttk.Combobox(frm,textvariable=catv,state='readonly',values=['Bông tai','Dây chuyền','Khoen rốn','Vòng tay','Đồng hồ','Kính','Nhẫn','Khác']).pack(fill='x')
+        ttk.Label(frm,text='Prompt riêng (tiếng Anh)').pack(anchor='w',pady=(8,0))
+        pv=tk.Text(frm,height=6,wrap='word');pv.pack(fill='both',expand=True);pv.insert('1.0',old.get('prompt',''))
+        ttk.Checkbutton(frm,text='Bật phụ kiện khi tạo ảnh',variable=enabledv).pack(anchor='w',pady=5)
+        def save_item():
+            item={'name':namev.get().strip(),'category':catv.get(),'prompt':pv.get('1.0','end').strip(),'enabled':enabledv.get()}
+            if not item['name'] or not item['prompt']:
+                messagebox.showwarning('Thiếu thông tin','Nhập tên và prompt riêng cho phụ kiện.',parent=dlg);return
+            if index is None: accessory_items.append(item)
+            else: accessory_items[index]=item
+            redraw();dlg.destroy();schedule_autosave()
+        ttk.Button(frm,text='Lưu phụ kiện',command=save_item).pack(fill='x',pady=(5,0))
+    def add(): edit_item()
+    def edit():
+        i=selected()
+        if i is not None: edit_item(i)
+    def toggle_item():
+        i=selected()
+        if i is not None: accessory_items[i]['enabled']=not accessory_items[i].get('enabled',True);redraw();schedule_autosave()
+    def remove():
+        i=selected()
+        if i is not None and messagebox.askyesno('Xóa phụ kiện','Xóa phụ kiện đã chọn?',parent=win):
+            accessory_items.pop(i);redraw();schedule_autosave()
+    bar=ttk.Frame(win);bar.pack(fill='x',padx=8,pady=(0,8))
+    for label,cmd in [('＋ Thêm',add),('Sửa',edit),('Bật / Tắt',toggle_item),('Xóa',remove)]:ttk.Button(bar,text=label,command=cmd).pack(side='left',expand=True,fill='x',padx=2)
+    redraw()
+ttk.Button(accessory_panel,text='＋ Quản lý / thêm phụ kiện',command=edit_accessories).pack(fill='x',padx=5,pady=4)
 def reset_body_shape():
     for var in body_shape_vars.values(): var.set('Theo prompt')
     skin_tone_var.set('Theo prompt')
@@ -193,10 +248,11 @@ toggle(left,'Dual Pass (toàn thân rồi sửa mặt)',dual)
 toggle(left,'FaceDetailer (cần addon)',detail)
 toggle(left,'3 góc trước / nghiêng / sau (theo prompt)',angles)
 
-def config():return {'body_shape':{k:v.get() for k,v in body_shape_vars.items()},'skin_tone':skin_tone_var.get(),'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
+def config():return {'accessories':[dict(x) for x in accessory_items],'body_shape':{k:v.get() for k,v in body_shape_vars.items()},'skin_tone':skin_tone_var.get(),'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
 def save(path):Path(path).write_text(json.dumps(config(),ensure_ascii=False,indent=2),encoding='utf-8')
 def load(path):
     c=path if isinstance(path,dict) else json.loads(Path(path).read_text(encoding='utf-8'))
+    accessory_items.clear(); accessory_items.extend(dict(x) for x in c.get('accessories', []) if isinstance(x, dict)); refresh_accessory_summary()
     for k,v in V.items():
         if k in c:v.set(c[k])
     for t,k in [(prompt,'prompt'),(neg,'negative')]:t.delete('1.0','end');t.insert('1.0',c.get(k,''))
@@ -325,6 +381,8 @@ def run(sweep=False,refine_path=None):
         }
         skin_token = skin_tokens.get(c.get('skin_tone', 'Theo prompt'))
         if skin_token: c['prompt'] = c['prompt'] + ', ' + skin_token
+        accessory_prompts = [x.get('prompt','').strip() for x in c.get('accessories', []) if x.get('enabled', True) and x.get('prompt','').strip()]
+        if accessory_prompts: c['prompt'] += ', ' + ', '.join(accessory_prompts)
         if c['camera']=='Toàn thân':c['negative']+=', close-up, cropped legs, cropped feet, out of frame'
         if not (0<=c['face_weight']<=2 and 0<c['detail_denoise']<=1 and 1<=c['detail_steps']<=100):raise ValueError('Thông số nâng cao không hợp lệ')
         if not (0<=c['face_v2']<=3 and 0<=c['face_start']<c['face_end']<=1 and 0<=c['face_lora']<=2 and 0<=c['lora_strength']<=2):raise ValueError('Kiểm tra trọng số và Start/End.')
@@ -496,6 +554,7 @@ def reset_to_new_profile():
     for key,var in V.items():
         if key in blank: var.set(blank[key])
     reset_body_shape()
+    accessory_items.clear(); refresh_accessory_summary()
     prompt.delete('1.0','end');prompt.insert('1.0',blank['prompt'])
     neg.delete('1.0','end');neg.insert('1.0',blank['negative'])
     for key,var in smart_vars.items():var.set(False)
