@@ -127,8 +127,17 @@ for key, (label, options) in body_shape_options.items():
     var = tk.StringVar(value='Theo prompt')
     body_shape_vars[key] = var
     ttk.Combobox(row, textvariable=var, values=options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
+
+# Skin tone is a prompt-level body attribute; it does not modify Face LoRA identity.
+skin_tone_var = tk.StringVar(value='Theo prompt')
+skin_tone_options = ['Theo prompt', 'Trắng sáng', 'Trắng hồng', 'Trắng tự nhiên', 'Vàng sáng', 'Vàng tự nhiên', 'Da bánh mật', 'Da nâu']
+skin_row = ttk.Frame(body_shape_panel)
+skin_row.pack(fill='x', padx=5, pady=2)
+ttk.Label(skin_row, text='Màu da', width=17).pack(side='left')
+ttk.Combobox(skin_row, textvariable=skin_tone_var, values=skin_tone_options, state='readonly', width=22).pack(side='left', fill='x', expand=True)
 def reset_body_shape():
     for var in body_shape_vars.values(): var.set('Theo prompt')
+    skin_tone_var.set('Theo prompt')
 ttk.Button(body_shape_panel, text='Đặt lại vóc dáng', command=reset_body_shape).pack(fill='x', padx=5, pady=3)
 def textbox(label,default,h):
     ttk.Label(left,text=label).pack(anchor='w');t=tk.Text(left,height=h,width=55,bg='#252d3b',fg='white',insertbackground='white',wrap='word');t.pack(fill='x');t.insert('1.0',default);return t
@@ -184,7 +193,7 @@ toggle(left,'Dual Pass (toàn thân rồi sửa mặt)',dual)
 toggle(left,'FaceDetailer (cần addon)',detail)
 toggle(left,'3 góc trước / nghiêng / sau (theo prompt)',angles)
 
-def config():return {'body_shape':{k:v.get() for k,v in body_shape_vars.items()},'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
+def config():return {'body_shape':{k:v.get() for k,v in body_shape_vars.items()},'skin_tone':skin_tone_var.get(),'lora_roles':{r:{k:v.get() for k,v in fields.items()} for r,fields in role_vars.items()},**{k:v.get() for k,v in V.items()},'prompt':prompt.get('1.0','end').strip(),'negative':neg.get('1.0','end').strip(),'lora_enabled':lora_on.get(),'smart_negative':','.join(k for k,v in smart_vars.items() if v.get()),'face_enabled':face_on.get(),'identity_base':identity_base.get(),'dual':dual.get(),'detail':detail.get(),'angles':angles.get()}
 def save(path):Path(path).write_text(json.dumps(config(),ensure_ascii=False,indent=2),encoding='utf-8')
 def load(path):
     c=path if isinstance(path,dict) else json.loads(Path(path).read_text(encoding='utf-8'))
@@ -195,6 +204,7 @@ def load(path):
     for k,v in smart_vars.items():v.set(k in c.get('smart_negative','').split(','))
     identity_base.set(c.get('identity_base',True));dual.set(c.get('dual',True));face_on.set(c.get('face_enabled',bool(c.get('face'))));detail.set(c.get('detail',False));angles.set(c.get('angles',False))
     for key, var in body_shape_vars.items(): var.set(c.get("body_shape", {}).get(key, "Theo prompt"))
+    skin_tone_var.set(c.get('skin_tone', 'Theo prompt'))
     roles = c.get("lora_roles", {})
     for role, fields in role_vars.items():
         saved = roles.get(role, {})
@@ -304,6 +314,17 @@ def run(sweep=False,refine_path=None):
         }
         selected_shape = [shape_tokens[k][v] for k, v in c.get('body_shape', {}).items() if k in shape_tokens and v in shape_tokens[k]]
         if selected_shape: c['prompt'] = c['prompt'] + ', ' + ', '.join(selected_shape)
+        skin_tokens = {
+            'Trắng sáng': 'fair light skin tone',
+            'Trắng hồng': 'fair skin with a soft pink undertone',
+            'Trắng tự nhiên': 'natural fair skin tone',
+            'Vàng sáng': 'light warm golden skin tone',
+            'Vàng tự nhiên': 'natural warm golden skin tone',
+            'Da bánh mật': 'warm honey-brown skin tone',
+            'Da nâu': 'rich natural brown skin tone'
+        }
+        skin_token = skin_tokens.get(c.get('skin_tone', 'Theo prompt'))
+        if skin_token: c['prompt'] = c['prompt'] + ', ' + skin_token
         if c['camera']=='Toàn thân':c['negative']+=', close-up, cropped legs, cropped feet, out of frame'
         if not (0<=c['face_weight']<=2 and 0<c['detail_denoise']<=1 and 1<=c['detail_steps']<=100):raise ValueError('Thông số nâng cao không hợp lệ')
         if not (0<=c['face_v2']<=3 and 0<=c['face_start']<c['face_end']<=1 and 0<=c['face_lora']<=2 and 0<=c['lora_strength']<=2):raise ValueError('Kiểm tra trọng số và Start/End.')
@@ -524,7 +545,7 @@ def autosave_session():
     except Exception as e:
         status.set('Lỗi tự lưu phiên: ' + str(e))
 
-for var in list(V.values()) + [v for fields in role_vars.values() for v in fields.values()] + list(body_shape_vars.values()) + [lora_on, face_on, identity_base, dual, detail, angles] + list(smart_vars.values()):
+for var in list(V.values()) + [v for fields in role_vars.values() for v in fields.values()] + list(body_shape_vars.values()) + [skin_tone_var, lora_on, face_on, identity_base, dual, detail, angles] + list(smart_vars.values()):
     var.trace_add('write', schedule_autosave)
 prompt.bind('<KeyRelease>', schedule_autosave)
 neg.bind('<KeyRelease>', schedule_autosave)
