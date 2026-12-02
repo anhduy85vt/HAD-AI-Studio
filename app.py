@@ -177,7 +177,8 @@ char_name=tk.StringVar();char_combo=ttk.Combobox(char_box,textvariable=char_name
 def refresh_characters():
     try:
         names=characters.list_profiles();char_combo['values']=names
-        if names and char_name.get() not in names:char_name.set(names[0])
+        # Keep the selector empty on a fresh session; never preselect an old character.
+        if char_name.get() and char_name.get() not in names:char_name.set('')
     except Exception as e:messagebox.showerror('Character Profile',str(e))
 def create_new_profile():
     try:
