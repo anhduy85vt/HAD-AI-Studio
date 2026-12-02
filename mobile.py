@@ -41,7 +41,7 @@ def picture(name):return send_from_directory(OUT,name)
 @app.get('/metadata/<name>')
 def metadata(name):
     if Path(name).name!=name or not name.lower().endswith('.png'):abort(400)
-    sidecar=OUT/(name+'.json')
+    sidecar=OUT/(Path(name).stem+'.json')
     if not sidecar.is_file():return jsonify(error='Ảnh chưa có metadata'),404
     return jsonify(json.loads(sidecar.read_text(encoding='utf-8')))
 @app.get('/profiles')
