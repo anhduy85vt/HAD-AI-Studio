@@ -38,6 +38,12 @@ def local(name,folder):
 def gallery():return jsonify([p.name for p in sorted(OUT.glob('*.png'),key=lambda p:p.stat().st_mtime,reverse=True)[:100]])
 @app.get('/image/<name>')
 def picture(name):return send_from_directory(OUT,name)
+@app.get('/metadata/<name>')
+def metadata(name):
+    if Path(name).name!=name or not name.lower().endswith('.png'):abort(400)
+    sidecar=OUT/(name+'.json')
+    if not sidecar.is_file():return jsonify(error='Ảnh chưa có metadata'),404
+    return jsonify(json.loads(sidecar.read_text(encoding='utf-8')))
 @app.get('/profiles')
 def profiles():
     names=set(characters.list_profiles())
@@ -81,8 +87,8 @@ def profile_restore(name):
 def cancel():stop.set();return jsonify(ok=True)
 @app.post('/generate')
 def generate():
-    c=dict(request.json); defaults=dict(lora='',negative='',width=768,height=1344,count=1,steps=35,cfg=5,seed=-1,sampler='dpmpp_2m_sde',scheduler='karras',denoise=.55,upscale='Không',face_enabled=False,dual=True,identity_base=True,detail=False,angles=False,face_weight=1.,face_v2=1.2,face_lora=.6,face_start=0.,face_end=1.,face_size=768,face_feather=20,detail_steps=25,detail_denoise=.3,lora_strength=.8,lora_enabled=True,smart_negative="",**{k+s:v for s in ("","2","3") for k,v in (("lora_base","Auto"),("lora_clip",""),("lora_trigger",""))},lora2="",lora3="",lora_strength2=.8,lora_strength3=.8)
-    c={**defaults,**{k:v for k,v in c.items() if k in defaults or k in ('model','prompt','face','source','refine','camera')}}
+    c=dict(request.json); defaults=dict(lora='',negative='',width=768,height=1344,count=1,steps=35,cfg=5,seed=-1,sampler='dpmpp_2m_sde',scheduler='karras',denoise=.55,upscale='Không',face_enabled=False,dual=True,identity_base=True,detail=False,angles=False,face_weight=1.,face_v2=1.2,face_lora=.6,face_start=0.,face_end=1.,face_size=768,face_feather=20,detail_steps=25,detail_denoise=.3,lora_strength=.8,lora_enabled=True,smart_negative="",lora_roles={},**{k+s:v for s in ("","2","3") for k,v in (("lora_base","Auto"),("lora_clip",""),("lora_trigger",""))},lora2="",lora3="",lora_strength2=.8,lora_strength3=.8)
+    c={**defaults,**{k:v for k,v in c.items() if k in defaults or k in ('model','prompt','face','source','refine','camera','lora_roles')}}
     try:
         for k in ('width','height','count','steps','seed','face_size','face_feather','detail_steps'):c[k]=int(c[k])
         for k in ('cfg','denoise','face_weight','face_v2','face_lora','face_start','face_end','detail_denoise','lora_strength'):c[k]=float(c[k])
