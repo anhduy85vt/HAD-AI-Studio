@@ -1,10 +1,11 @@
 from flask import Flask, request, jsonify, send_from_directory, session, abort
 from pathlib import Path
-import engine, threading, uuid, json, os, secrets, random, subprocess
+import engine, threading, uuid, json, os, secrets, random, subprocess, time
+import character_manager as characters
 from PIL import Image
 BASE=Path(__file__).resolve().parent; OUT=BASE/'outputs'; OUT.mkdir(exist_ok=True); UP=BASE/'mobile_uploads'; UP.mkdir(exist_ok=True); PRO=BASE/'mobile_profiles'; PRO.mkdir(exist_ok=True)
 app=Flask(__name__); app.secret_key=secrets.token_bytes(32); app.config.update(MAX_CONTENT_LENGTH=20*1024*1024,SESSION_COOKIE_HTTPONLY=True,SESSION_COOKIE_SAMESITE='Strict')
-password=os.environ.get("HAD_PASSWORD") or "123789"; lock=threading.Lock(); stop=threading.Event(); state=dict(busy=False,phase='Sẵn sàng',pct=None,done=0,total=0,images=[])
+password=os.environ.get("HAD_PASSWORD") or secrets.token_urlsafe(12); lock=threading.Lock(); stop=threading.Event(); state=dict(busy=False,phase='Sẵn sàng',pct=None,done=0,total=0,images=[])
 @app.before_request
 def auth():
     if request.path=='/login':return
@@ -38,14 +39,44 @@ def gallery():return jsonify([p.name for p in sorted(OUT.glob('*.png'),key=lambd
 @app.get('/image/<name>')
 def picture(name):return send_from_directory(OUT,name)
 @app.get('/profiles')
-def profiles():return jsonify([p.stem for p in PRO.glob('*.json')])
+def profiles():
+    names=set(characters.list_profiles())
+    # Migrate legacy mobile profiles into the shared PC/iPhone store.
+    for old in PRO.glob('*.json'):
+        if old.stem not in names:
+            try:
+                characters.save_profile(old.stem,json.loads(old.read_text(encoding='utf8')))
+                names.add(old.stem)
+            except Exception:
+                pass
+    return jsonify(sorted(names))
+
 @app.route('/profile/<name>',methods=['GET','POST'])
 def profile(name):
     if not name or len(name)>80 or any(not(c.isalnum() or c in ' _-') for c in name):abort(400)
-    p=PRO/(name+'.json')
-    if request.method=='POST':p.write_text(json.dumps(request.json,ensure_ascii=False),encoding='utf8');return jsonify(ok=True)
-    if not p.exists():abort(404)
-    return jsonify(json.loads(p.read_text(encoding='utf8')))
+    try:
+        if request.method=='POST':
+            if not isinstance(request.json,dict):return jsonify(error='Profile phải là JSON object'),400
+            characters.save_profile(name,request.json)
+            return jsonify(ok=True,name=name)
+        return jsonify(characters.load_profile(name))
+    except FileNotFoundError:
+        abort(404)
+    except Exception as e:
+        return jsonify(error=str(e)),400
+
+@app.get('/profile/<name>/versions')
+def profile_versions(name):
+    try:return jsonify(characters.list_versions(name))
+    except Exception as e:return jsonify(error=str(e)),400
+
+@app.post('/profile/<name>/restore')
+def profile_restore(name):
+    version=(request.json or {}).get('version','')
+    try:
+        characters.restore_version(name,version)
+        return jsonify(ok=True,profile=characters.load_profile(name))
+    except Exception as e:return jsonify(error=str(e)),400
 @app.post('/stop')
 def cancel():stop.set();return jsonify(ok=True)
 @app.post('/generate')
@@ -77,8 +108,13 @@ def generate():
             for i,angle in enumerate(views):
                 if stop.is_set():raise RuntimeError('Đã dừng')
                 job=dict(c,seed=fixed if c['angles'] or c['seed']>=0 else random.randrange(2**32));progress('wait',None,f'Ảnh {i+1}/{len(views)}');g=engine.graph(job,info,s,f,angle)
+                started=time.monotonic()
                 for data in engine.execute(g,stop,progress):
-                    name=uuid.uuid4().hex+'.png';(OUT/name).write_bytes(data)
+                    name=uuid.uuid4().hex+'.png'
+                    image_path=OUT/name
+                    image_path.write_bytes(data)
+                    metadata={**job,'angle':angle,'seconds':round(time.monotonic()-started,2),'workflow':g,'created_at':time.strftime('%Y-%m-%dT%H:%M:%S')}
+                    image_path.with_suffix('.json').write_text(json.dumps(metadata,ensure_ascii=False,indent=2),encoding='utf-8')
                     with lock:state['images'].append(name)
                 with lock:state['done']=i+1
             progress('success',100,'Hoàn thành')
